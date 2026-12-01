@@ -25,6 +25,10 @@ def _arch_from_filename(path: Path) -> str:
     return stem.rsplit("_", 1)[1]
 
 
+def _name_from_filename(path: Path) -> str:
+    return path.name.split("_", 1)[0]
+
+
 class StagePackagesTests(unittest.TestCase):
     """Test architecture-aware staging from unmerged producer directories."""
 
@@ -188,6 +192,72 @@ class WaitForContainerTests(unittest.TestCase):
             )
 
 
+class SelectInstalledDebsTests(unittest.TestCase):
+    """Test querying installed ISO packages and filtering staged .deb files."""
+
+    def test_queries_installed_packages_and_strips_multiarch_suffix(self):
+        output = (
+            "install ok installed\tfrr\n"
+            "install ok installed\tlibssl3:amd64\n"
+            "deinstall ok config-files\told-pkg\n"
+        )
+        installed = vvi.query_installed_packages(
+            "vyos",
+            run=lambda *args, **kwargs: subprocess.CompletedProcess(
+                [], 0, stdout=output, stderr=""
+            ),
+        )
+        self.assertEqual(installed, frozenset({"frr", "libssl3"}))
+
+    def test_query_failure_raises_runtime_error(self):
+        with self.assertRaisesRegex(RuntimeError, "dpkg-query failed"):
+            vvi.query_installed_packages(
+                "vyos",
+                run=lambda *args, **kwargs: subprocess.CompletedProcess(
+                    [], 1, stdout="", stderr="container dead"
+                ),
+            )
+
+    def test_selects_only_iso_installed_packages_and_new_kernel_image(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            staged = Path(temporary) / "staged"
+            for name in (
+                "frr_10.7.1_amd64.deb",
+                "frr-doc_10.7.1_all.deb",
+                "strongswan-charon_6.0.7_amd64.deb",
+                "charon-systemd_6.0.7_amd64.deb",
+                "linux-image-6.18.66-1-vyos_6.18.66_amd64.deb",
+                "linux-image-6.18.66-1-vyos-dbg_6.18.66_amd64.deb",
+                "linux-perf-6.18.66-1-vyos_6.18.66_amd64.deb",
+            ):
+                _write_fake_deb(staged / name)
+
+            installed = frozenset(
+                {"frr", "charon-systemd", "linux-image-6.18.65-1-vyos"}
+            )
+            selected, skipped = vvi.select_installed_debs(
+                staged, installed, read_name=_name_from_filename
+            )
+
+            self.assertEqual(
+                selected,
+                [
+                    "charon-systemd_6.0.7_amd64.deb",
+                    "frr_10.7.1_amd64.deb",
+                    "linux-image-6.18.66-1-vyos_6.18.66_amd64.deb",
+                ],
+            )
+            self.assertEqual(
+                skipped,
+                [
+                    "frr-doc_10.7.1_all.deb",
+                    "linux-image-6.18.66-1-vyos-dbg_6.18.66_amd64.deb",
+                    "linux-perf-6.18.66-1-vyos_6.18.66_amd64.deb",
+                    "strongswan-charon_6.0.7_amd64.deb",
+                ],
+            )
+
+
 class InstallPackagesTests(unittest.TestCase):
     """Test apt-get update and noninteractive local .deb installation."""
 
@@ -229,6 +299,7 @@ class InstallPackagesTests(unittest.TestCase):
                 "apt-get",
                 "install",
                 "--yes",
+                "--reinstall",
                 "--no-install-recommends",
                 "--allow-downgrades",
                 "-o",
@@ -276,11 +347,39 @@ class InstallPackagesTests(unittest.TestCase):
             with (
                 mock.patch.object(vvi, "wait_for_container", return_value="running"),
                 mock.patch.object(
+                    vvi,
+                    "query_installed_packages",
+                    return_value=frozenset({"a"}),
+                ),
+                mock.patch.object(
+                    vvi, "read_package_name", side_effect=_name_from_filename
+                ),
+                mock.patch.object(
                     vvi, "install_packages", side_effect=RuntimeError("boom")
                 ),
             ):
                 status = vvi.main(["install", "--staged", str(staged)])
             self.assertEqual(status, 1)
+
+    def test_cli_skips_install_when_no_staged_packages_are_in_iso(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            staged = Path(temporary) / "staged"
+            _write_fake_deb(staged / "live-build_1.0_all.deb")
+            with (
+                mock.patch.object(vvi, "wait_for_container", return_value="running"),
+                mock.patch.object(
+                    vvi,
+                    "query_installed_packages",
+                    return_value=frozenset({"frr"}),
+                ),
+                mock.patch.object(
+                    vvi, "read_package_name", side_effect=_name_from_filename
+                ),
+                mock.patch.object(vvi, "install_packages") as mock_install,
+            ):
+                status = vvi.main(["install", "--staged", str(staged)])
+            self.assertEqual(status, 0)
+            mock_install.assert_not_called()
 
 
 if __name__ == "__main__":

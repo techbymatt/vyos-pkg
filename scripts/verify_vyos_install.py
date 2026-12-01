@@ -4,8 +4,9 @@
 Staging selects native packages for the target architecture plus any
 Architecture: all packages produced by amd64 in the same run, deduplicating
 identical copies and rejecting mismatched bytes. Installation waits for systemd
-inside the running VyOS container to settle, refreshes APT indexes, and
-installs all staged .deb files noninteractively with apt-get.
+inside the running VyOS container to settle, queries the packages installed in
+the VyOS ISO, refreshes APT indexes, and installs only the matching staged .deb
+files noninteractively with apt-get.
 """
 
 from __future__ import annotations
@@ -32,20 +33,30 @@ READY_STATES = frozenset({"running", "degraded"})
 BOOTING_STATES = frozenset({"initializing", "starting", ""})
 
 
-def read_package_arch(path: Path) -> str:
-    """Return the Debian Architecture field for one .deb file."""
+def _read_deb_field(path: Path, field: str) -> str:
+    """Return one required single-line Debian control field for a .deb file."""
     result = subprocess.run(
-        ["dpkg-deb", "--field", str(path), "Architecture"],
+        ["dpkg-deb", "--field", str(path), field],
         capture_output=True,
         check=False,
     )
     if result.returncode:
         detail = result.stderr.decode("utf-8", errors="replace").strip()
         raise ValueError(f"dpkg-deb --field failed for {path}: {detail}")
-    arch = result.stdout.decode("utf-8", errors="replace").strip()
-    if not arch or "\n" in arch:
-        raise ValueError(f"invalid Architecture metadata in {path}: {arch!r}")
-    return arch
+    value = result.stdout.decode("utf-8", errors="replace").strip()
+    if not value or "\n" in value:
+        raise ValueError(f"invalid {field} metadata in {path}: {value!r}")
+    return value
+
+
+def read_package_arch(path: Path) -> str:
+    """Return the Debian Architecture field for one .deb file."""
+    return _read_deb_field(path, "Architecture")
+
+
+def read_package_name(path: Path) -> str:
+    """Return the Debian Package name field for one .deb file."""
+    return _read_deb_field(path, "Package")
 
 
 def _file_sha256(path: Path) -> str:
@@ -182,6 +193,76 @@ def wait_for_container(
         sleep(interval)
 
 
+def query_installed_packages(
+    container: str,
+    *,
+    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> frozenset[str]:
+    """Return the set of Debian package names installed in the VyOS container."""
+    result = run(
+        [
+            "docker",
+            "exec",
+            container,
+            "dpkg-query",
+            "-W",
+            "-f=${Status}\\t${Package}\\n",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(
+            f"dpkg-query failed in container {container!r} "
+            f"with exit status {result.returncode}"
+            + (f": {detail}" if detail else "")
+        )
+    installed: set[str] = set()
+    for line in result.stdout.splitlines():
+        status, sep, package = line.partition("\t")
+        if sep and status == "install ok installed" and package:
+            installed.add(package.split(":", 1)[0])
+    if not installed:
+        raise RuntimeError(
+            f"dpkg-query reported no installed packages in container {container!r}"
+        )
+    return frozenset(installed)
+
+
+def select_installed_debs(
+    staged: Path,
+    installed: frozenset[str],
+    *,
+    read_name: Callable[[Path], str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Filter staged .deb files to packages installed in the VyOS ISO.
+
+    Also matches versioned linux-image-* packages (excluding -dbg) whenever the
+    ISO already has a linux-image-* package installed, so kernel version bumps
+    continue to be verified.
+    """
+    reader = read_package_name if read_name is None else read_name
+    has_kernel_image = any(name.startswith("linux-image-") for name in installed)
+    selected: list[str] = []
+    skipped: list[str] = []
+    for path in sorted(staged.iterdir()):
+        if path.suffix != ".deb":
+            continue
+        pkg_name = reader(path)
+        is_kernel_image = (
+            has_kernel_image
+            and pkg_name.startswith("linux-image-")
+            and not pkg_name.endswith("-dbg")
+        )
+        if pkg_name in installed or is_kernel_image:
+            selected.append(path.name)
+        else:
+            skipped.append(path.name)
+    return selected, skipped
+
+
 def install_packages(
     container: str,
     container_dir: str,
@@ -189,7 +270,7 @@ def install_packages(
     *,
     run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> None:
-    """Update APT metadata and install all staged .deb files inside the container."""
+    """Update APT metadata and install all selected .deb files inside the container."""
     if not filenames:
         raise ValueError("expected at least one staged .deb filename")
     base = container_dir.rstrip("/")
@@ -197,7 +278,15 @@ def install_packages(
 
     print(f"Updating APT package lists inside {container}...", flush=True)
     update = run(
-        ["docker", "exec", "-e", "DEBIAN_FRONTEND=noninteractive", container, "apt-get", "update"],
+        [
+            "docker",
+            "exec",
+            "-e",
+            "DEBIAN_FRONTEND=noninteractive",
+            container,
+            "apt-get",
+            "update",
+        ],
         check=False,
     )
     if update.returncode != 0:
@@ -220,6 +309,7 @@ def install_packages(
             "apt-get",
             "install",
             "--yes",
+            "--reinstall",
             "--no-install-recommends",
             "--allow-downgrades",
             "-o",
@@ -274,17 +364,31 @@ def main(argv: list[str] | None = None) -> int:
         else:
             if not args.staged.is_dir():
                 raise ValueError(f"staged directory not found: {args.staged}")
-            filenames = sorted(
-                path.name for path in args.staged.iterdir() if path.suffix == ".deb"
-            )
-            if not filenames:
+            staged_debs = [
+                path for path in args.staged.iterdir() if path.suffix == ".deb"
+            ]
+            if not staged_debs:
                 raise ValueError(f"no staged .deb files in {args.staged}")
             state = wait_for_container(args.container, timeout=args.boot_timeout)
             print(
                 f"VyOS container {args.container!r} ready (systemd state: {state})",
                 flush=True,
             )
-            install_packages(args.container, args.container_dir, filenames)
+            installed = query_installed_packages(args.container)
+            selected, skipped = select_installed_debs(args.staged, installed)
+            print(
+                f"Selected {len(selected)} of {len(staged_debs)} staged package(s) "
+                f"installed in the VyOS ISO (skipped {len(skipped)})",
+                flush=True,
+            )
+            if not selected:
+                print(
+                    "No staged packages are installed in the VyOS ISO; "
+                    "skipping container installation.",
+                    flush=True,
+                )
+                return 0
+            install_packages(args.container, args.container_dir, selected)
     except (OSError, ValueError, RuntimeError) as error:
         return cli_error("verify_vyos_install", error)
     return 0

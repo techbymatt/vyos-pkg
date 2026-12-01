@@ -62,7 +62,7 @@ package caches or publishes; a forced Publish never selects a cache hit.
 | `scripts/package_build_policy.py` | Enforce a source's binary-output ownership using Debian control metadata. |
 | `scripts/package_layout.py` | Artifact names, ordered paths, composite-action output encoding and file-only cleanup. |
 | `scripts/validate_packages.py` | Static metadata/archive/checksum validation and global binary-identity checks. |
-| `scripts/verify_vyos_install.py` | Architecture-aware `.deb` staging, VyOS container systemd readiness polling and noninteractive `apt-get` installation. |
+| `scripts/verify_vyos_install.py` | Architecture-aware `.deb` staging, VyOS container systemd readiness polling, ISO-installed package filtering and noninteractive `apt-get` installation. |
 | `scripts/workflow_utils.py` | Canonical JSON, bounded noninteractive commands, atomic writes, safe job-output encoding and the shared CLI error boundary. |
 | `scripts/build_repo.sh` | Assemble/sign the repository only after Jekyll and successful Verify. Release entries hash each file's size and digests in one sorted traversal. |
 
