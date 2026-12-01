@@ -340,6 +340,29 @@ class InstallPackagesTests(unittest.TestCase):
             )
         self.assertEqual(calls, 1)
 
+    def test_disable_kdump_kernel_hook_clears_executable_bit(self):
+        commands: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            commands.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        vvi.disable_kdump_kernel_hook("vyos", run=fake_run)
+
+        self.assertEqual(len(commands), 1)
+        self.assertEqual(commands[0][:5], ["docker", "exec", "vyos", "sh", "-ec"])
+        self.assertIn("chmod -x", commands[0][5])
+        self.assertIn(vvi.KDUMP_KERNEL_HOOK, commands[0][5])
+
+    def test_disable_kdump_kernel_hook_failure_raises_runtime_error(self):
+        with self.assertRaisesRegex(RuntimeError, "failed to disable"):
+            vvi.disable_kdump_kernel_hook(
+                "vyos",
+                run=lambda *args, **kwargs: subprocess.CompletedProcess(
+                    [], 1, stdout="", stderr="permission denied"
+                ),
+            )
+
     def test_cli_returns_nonzero_on_install_error(self):
         with tempfile.TemporaryDirectory() as temporary:
             staged = Path(temporary) / "staged"
@@ -354,12 +377,14 @@ class InstallPackagesTests(unittest.TestCase):
                 mock.patch.object(
                     vvi, "read_package_name", side_effect=_name_from_filename
                 ),
+                mock.patch.object(vvi, "disable_kdump_kernel_hook") as mock_kdump,
                 mock.patch.object(
                     vvi, "install_packages", side_effect=RuntimeError("boom")
                 ),
             ):
                 status = vvi.main(["install", "--staged", str(staged)])
             self.assertEqual(status, 1)
+            mock_kdump.assert_called_once_with("vyos")
 
     def test_cli_skips_install_when_no_staged_packages_are_in_iso(self):
         with tempfile.TemporaryDirectory() as temporary:

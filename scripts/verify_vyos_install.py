@@ -31,6 +31,7 @@ except ImportError:
 
 READY_STATES = frozenset({"running", "degraded"})
 BOOTING_STATES = frozenset({"initializing", "starting", ""})
+KDUMP_KERNEL_HOOK = "/etc/kernel/postinst.d/kdump-tools"
 
 
 def _read_deb_field(path: Path, field: str) -> str:
@@ -263,6 +264,40 @@ def select_installed_debs(
     return selected, skipped
 
 
+def disable_kdump_kernel_hook(
+    container: str,
+    *,
+    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> None:
+    """Disable kdump-tools's kernel postinst hook inside the container.
+
+    kdump-tools builds a secondary initramfs with MODULES=dep, which fails on a
+    container's overlay rootfs because mkinitramfs cannot resolve a block
+    device for '/'. Clearing the executable bit makes run-parts skip the hook
+    while keeping linux-image-* and its primary initramfs generation intact.
+    """
+    result = run(
+        [
+            "docker",
+            "exec",
+            container,
+            "sh",
+            "-ec",
+            f'if [ -e "{KDUMP_KERNEL_HOOK}" ]; then chmod -x "{KDUMP_KERNEL_HOOK}"; fi',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(
+            f"failed to disable {KDUMP_KERNEL_HOOK} in container {container!r} "
+            f"with exit status {result.returncode}"
+            + (f": {detail}" if detail else "")
+        )
+
+
 def install_packages(
     container: str,
     container_dir: str,
@@ -388,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
                     flush=True,
                 )
                 return 0
+            disable_kdump_kernel_hook(args.container)
             install_packages(args.container, args.container_dir, selected)
     except (OSError, ValueError, RuntimeError) as error:
         return cli_error("verify_vyos_install", error)
