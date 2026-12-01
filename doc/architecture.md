@@ -30,7 +30,7 @@ package_catalog.json
                            │
                   unmerged deb artifacts
                            │
-             static validation + advisory Lintian
+             static validation + VyOS container install
                            │
              repository assembly / signing / Pages
                            │
@@ -62,7 +62,7 @@ package caches or publishes; a forced Publish never selects a cache hit.
 | `scripts/package_build_policy.py` | Enforce a source's binary-output ownership using Debian control metadata. |
 | `scripts/package_layout.py` | Artifact names, ordered paths, composite-action output encoding and file-only cleanup. |
 | `scripts/validate_packages.py` | Static metadata/archive/checksum validation and global binary-identity checks. |
-| `scripts/report_lintian.py` | Bounded parallel scans, process-group cleanup, ordered reporting and completeness status. |
+| `scripts/verify_vyos_install.py` | Architecture-aware `.deb` staging, VyOS container systemd readiness polling and noninteractive `apt-get` installation. |
 | `scripts/workflow_utils.py` | Canonical JSON, bounded noninteractive commands, atomic writes, safe job-output encoding and the shared CLI error boundary. |
 | `scripts/build_repo.sh` | Assemble/sign the repository only after Jekyll and successful Verify. Release entries hash each file's size and digests in one sorted traversal. |
 
@@ -187,11 +187,14 @@ Results are diagnostic only and do not change build or publication gates.
   `RESTORE_BATCH_SIZE` are checked together; do not change only one side.
 - Publish uses four concurrent jobs per build group, Test eight. Only selected Go
   recipes install the toolchain, and cache hits bypass preparation/build steps.
-- Verify uses four archive-validation workers and four Lintian workers on one
-  unprivileged runner. Validation uses one required-field query per `.deb` and
-  compares identities across every producer. Lintian schedules large archives
-  first but preserves input/report order. Findings are advisory; missing,
-  failed, timed-out or unscanned packages are failures.
+- Verify first runs four archive-validation workers on one unprivileged runner
+  (`validate_packages.py`), using one required-field query per `.deb` and
+  comparing identities across every producer. After static validation succeeds,
+  native `install` jobs run in parallel per planned architecture (`amd64` and
+  `arm64`), converting the latest `techbymatt/tbm-vyos` ISO with `iso-to-oci`,
+  booting a VyOS container on an IPv6-enabled Docker network, and installing all
+  matching `.deb` packages via `apt-get install`. Any installation failure fails
+  Verify.
 - Four disjoint repository indexes scan/compress concurrently. Every worker is
   reaped and must succeed before release hashing/signing.
 - Relevant PR/push checks run fixtures without an upstream build image or
@@ -223,10 +226,12 @@ Cache misses during restoration therefore cannot disappear behind another
 successful producer. These checks do not prove every expected binary package
 was built; review that set during the native Test workflow.
 
-Verification neither installs packages nor executes maintainer scripts. Payload
-and control members are read as archive data, not extracted onto the host.
-Identical binary identities may repeat only when their SHA256 bytes agree;
-`Architecture: all` belongs exclusively to amd64 producers.
+Static validation neither installs packages nor executes maintainer scripts;
+payload and control members are read as archive data, not extracted onto the
+host. Identical binary identities may repeat only when their SHA256 bytes agree;
+`Architecture: all` belongs exclusively to amd64 producers. Container
+installation runs only after static validation passes, inside disposable native
+VyOS containers built from `techbymatt/tbm-vyos` ISOs.
 
 Do not run `build_repo.sh` against this checkout as a local test. Its fixtures
 use disposable inputs and fake Debian scanners/checksum/signing tools. Production
