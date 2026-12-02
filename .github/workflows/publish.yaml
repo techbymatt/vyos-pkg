@@ -110,7 +110,7 @@ jobs:
       image: ${{ needs.cache-check.outputs.image }}
       build-ref: ${{ needs.cache-check.outputs.patch-commit }}
       cache: true
-      max-parallel: 4
+      max-parallel: 12
     secrets:
       APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
