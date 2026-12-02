@@ -490,27 +490,39 @@ gh() {
                     text,
                 )
         verify = (WORKFLOWS / "verify-packages.yaml").read_text()
-        self.assertIn("runs-on: ubuntu-26.04", verify)
-        self.assertNotIn("container:", verify)
-        self.assertNotIn("matrix:", verify)
-        self.assertIn("pattern: deb-*\n", verify)
-        self.assertIn("merge-multiple: false", verify)
-        self.assertIn("EXPECTED_ARTIFACTS: ${{ inputs.expected-artifacts }}", verify)
+        validate = job_text(verify, "validate")
+        install = job_text(verify, "install")
+        self.assertIn("runs-on: ubuntu-26.04", validate)
+        self.assertNotIn("container:", validate)
+        self.assertNotIn("matrix:", validate)
+        self.assertIn("pattern: deb-*\n", validate)
+        self.assertIn("merge-multiple: false", validate)
+        self.assertIn("EXPECTED_ARTIFACTS: ${{ inputs.expected-artifacts }}", validate)
         self.assertIn(
-            '--artifacts packages --expected-arches "$EXPECTED_ARCHES"', verify
+            '--artifacts packages --expected-arches "$EXPECTED_ARCHES"', validate
         )
-        self.assertIn('"${arguments[@]}"', verify)
+        self.assertIn('"${arguments[@]}"', validate)
+        self.assertIn("needs: validate", install)
         self.assertIn(
-            "python3 scripts/report_lintian.py --artifacts packages"
-            " --report lintian-report.txt --total-timeout 3600"
-            " --package-timeout 600 --jobs 4",
-            verify,
+            "runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}",
+            install,
         )
-        self.assertIn("timeout-minutes: 5", verify)
-        self.assertIn("timeout-minutes: 60", verify)
-        self.assertIn("timeout-minutes: 75", verify)
-        self.assertIn("always() && hashFiles('lintian-report.txt') != ''", verify)
-        self.assertEqual(verify.count("continue-on-error: true"), 1)
+        self.assertIn("arch: ${{ fromJSON(inputs.architectures) }}", install)
+        self.assertIn("repository: vyos/vyos-build", install)
+        self.assertIn("sparse-checkout: scripts/iso-to-oci", install)
+        self.assertIn("--repo techbymatt/tbm-vyos", install)
+        self.assertIn("scripts/iso-to-oci", install)
+        self.assertIn("docker import", install)
+        self.assertIn("docker network create", install)
+        self.assertIn("--ipv6", install)
+        self.assertIn("docker run -d --rm", install)
+        self.assertIn("--privileged", install)
+        self.assertIn("-v /lib/modules:/lib/modules", install)
+        self.assertIn("scripts/verify_vyos_install.py stage", install)
+        self.assertIn("scripts/verify_vyos_install.py install", install)
+        self.assertIn("if: ${{ always() }}", install)
+        self.assertNotIn("continue-on-error: true", verify)
+        self.assertNotIn("lintian", verify)
 
     def test_package_settings_drive_toolchain_timeouts_and_cache_setup_order(self):
         """Only requested Go builds install Go; cache hits skip preparation entirely."""
