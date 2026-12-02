@@ -61,6 +61,7 @@ class CatalogTests(unittest.TestCase):
                 "tacacs",
                 "telegraf",
                 "udp-broadcast-relay",
+                "vpp",
                 "vyatta-bash",
                 "vyos-1x",
                 "waagent",
@@ -163,7 +164,7 @@ class CatalogTests(unittest.TestCase):
             },
         )
         recipes = [source for source in definitions if source.group == "build"]
-        self.assertEqual(sum(len(source.architectures) for source in recipes), 81)
+        self.assertEqual(sum(len(source.architectures) for source in recipes), 83)
         self.assertEqual(
             sum(len(source.architectures) for source in recipes if source.go), 14
         )
@@ -288,7 +289,7 @@ class CatalogTests(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             self.assertEqual(catalog.main(["validate"]), 0)
-        self.assertIn("53 sources, 99 native builds", output.getvalue())
+        self.assertIn("54 sources, 101 native builds", output.getvalue())
         self.assertIn(
             "build/linux-kernel: amd64,arm64; go=false; timeout=150m; priority=100",
             output.getvalue(),

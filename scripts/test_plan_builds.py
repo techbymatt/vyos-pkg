@@ -436,7 +436,7 @@ class PublishPlannerTests(unittest.TestCase):
             for entry in sources[group]
         }
         rows = planner.source_records(sources, revisions)
-        self.assertEqual(len(rows), 99)
+        self.assertEqual(len(rows), 101)
         self.assertEqual(
             [r["arch"] for r in rows if r["package"] == "shim-signed"], ["amd64"]
         )
