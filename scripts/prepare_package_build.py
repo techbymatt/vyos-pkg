@@ -82,9 +82,6 @@ def validate_rules_targets(text: str, targets: tuple[str, ...], context: object)
 # branch in preparation or workflow YAML. More complex tools use the hook below.
 BINARY_COMMANDS = {
     "dropbear": BinaryCommand("dpkg-buildpackage -us -uc -tc -b"),
-    "hostap": BinaryCommand(
-        "dpkg-buildpackage -us -uc -tc -b -Ppkg.wpa.nogui,noudeb", "build.sh"
-    ),
     "net-snmp": BinaryCommand("dpkg-buildpackage -us -uc -tc -b || true"),
     "netfilter": BinaryCommand("dpkg-buildpackage -uc -us -tc -b"),
     "openssl": BinaryCommand("dpkg-buildpackage -us -uc -tc -b"),
