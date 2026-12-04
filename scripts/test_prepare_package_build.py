@@ -337,6 +337,22 @@ class PrepareTests(unittest.TestCase):
         self.assertIn("--build=binary", path.read_text())
         self.assertIn("--build=full", (self.root / "build.py").read_text())
 
+    def test_hostap_uses_shared_builder_without_build_script(self) -> None:
+        """hostap relies on the shared build.py without a custom build.sh."""
+        recipe_text = (
+            '[[packages]]\nname = "wpa"\ncommit_id = "debian/2%2.11-8"\n'
+            'scm_url = "https://salsa.debian.org/debian/wpa"\n'
+        )
+        path = self.recipe("hostap", recipe_text)
+        builder = self.root / "build.py"
+        original_builder = builder.read_text()
+        for arch, mode in (("amd64", "full"), ("arm64", "source,any")):
+            with self.subTest(arch=arch):
+                builder.write_text(original_builder)
+                prepare.prepare(self.root, "hostap", arch)
+                self.assertEqual(path.read_text(), recipe_text)
+                self.assertIn(f"--build={mode}", builder.read_text())
+
     def test_vici_is_not_built_on_arm64(self) -> None:
         """The vici build step is stripped from arm64 strongswan builds."""
         path = self.recipe(
