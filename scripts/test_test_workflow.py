@@ -444,9 +444,9 @@ gh() {
     def test_restore_slots_match_planner_batch_size(self):
         """Publish restore slots stay in sync with the planner batch size."""
         try:
-            from .plan_builds import RESTORE_BATCH_SIZE
+            from .build_matrix import RESTORE_BATCH_SIZE
         except ImportError:
-            from plan_builds import RESTORE_BATCH_SIZE
+            from build_matrix import RESTORE_BATCH_SIZE
         slots = sorted(
             {
                 int(match)
@@ -499,9 +499,9 @@ gh() {
         self.assertIn("merge-multiple: false", validate)
         self.assertIn("EXPECTED_ARTIFACTS: ${{ inputs.expected-artifacts }}", validate)
         self.assertIn(
-            '--artifacts packages --expected-arches "$EXPECTED_ARCHES"', validate
+            '--artifacts packages --expected-arches "$EXPECTED_ARCHES" --expected-artifacts "$EXPECTED_ARTIFACTS"',
+            validate,
         )
-        self.assertIn('"${arguments[@]}"', validate)
         self.assertIn("needs: validate", install)
         self.assertIn(
             "runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}",

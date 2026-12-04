@@ -9,10 +9,9 @@ on:
         required: true
         type: string
       expected-artifacts:
-        description: JSON array of expected deb-<source>-<arch> producer directories; empty disables the completeness check.
-        required: false
+        description: JSON array of expected deb-<source>-<arch> producer directories.
+        required: true
         type: string
-        default: ""
 permissions:
   contents: read
 jobs:
@@ -40,11 +39,7 @@ jobs:
           EXPECTED_ARCHES: ${{ inputs.architectures }}
           EXPECTED_ARTIFACTS: ${{ inputs.expected-artifacts }}
         run: |
-          arguments=()
-          if [[ -n "$EXPECTED_ARTIFACTS" ]]; then
-            arguments+=(--expected-artifacts "$EXPECTED_ARTIFACTS")
-          fi
-          python3 scripts/validate_packages.py --artifacts packages --expected-arches "$EXPECTED_ARCHES" --jobs 4 "${arguments[@]}"
+          python3 scripts/validate_packages.py --artifacts packages --expected-arches "$EXPECTED_ARCHES" --expected-artifacts "$EXPECTED_ARTIFACTS" --jobs 4
   install:
     name: Install in VyOS (${{ matrix.arch }})
     needs: validate

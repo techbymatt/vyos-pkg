@@ -1,12 +1,11 @@
-"""Fingerprint package sources and pin recipe checkouts to planned commits.
+"""CLI and checkout entry point for recipe source pinning.
 
-Compatibility facade and CLI. The implementation lives in recipe_inputs.py
-(patched-recipe readers, no network), source_resolver.py (bounded Git ref
-resolution) and source_pinning.py (audited checkouts and pins). This module
-re-exports the historical package_sources API unchanged — upstream builders do
-`from package_sources import checkout_source` — and keeps the
-`python3 -m scripts.package_sources` / `python3 scripts/package_sources.py`
-entry points used by the build workflows.
+The implementation lives in recipe_inputs.py (patched-recipe readers, no
+network), source_resolver.py (bounded Git ref resolution) and source_pinning.py
+(audited checkouts and pins). This module keeps the `checkout_source` import
+used by adapted upstream builders (`from package_sources import checkout_source`)
+and the `python3 -m scripts.package_sources` / `python3 scripts/package_sources.py`
+CLI used by the build workflows.
 """
 
 from __future__ import annotations
@@ -18,124 +17,25 @@ import sys
 from pathlib import Path
 
 try:
-    from . import package_catalog as catalog
-    from .checked_edits import CheckedEdits
-    from .git_network import clone_repository, remote_git
-    from .package_cache import cache_prefix
-    from .prepare_package_build import stage_git_clones
-    from .recipe_inputs import (
-        KERNEL_VPP_APT,
-        RecipeReader,
-        audit_kernel_vpp_build,
-        discover_sources,
-        kea_repository,
-        kernel_uses_vpp,
-        recipe_repositories,
-    )
-    from .source_identity import (
-        REVISION,
-        fingerprint,
-        revision,
-        source_text,
-        validate_repositories,
-        validate_source,
-    )
+    from .git_network import clone_repository
+    from .source_identity import source_text
     from .source_pinning import (
-        KEA_CLONE,
-        PIN_ENV,
         checkout_source,
         pin_recipe,
         retry_recipe_clones,
-        stage_kea_clone,
-        stage_recipe_pins,
     )
-    from .source_resolver import (
-        GITLAB_HOSTS,
-        SHORT_REVISION,
-        SOURCE_JOBS,
-        Resolver,
-        resolve_sources,
-    )
-    from .workflow_utils import canonical_json as canonical_bytes
-    from .workflow_utils import cli_error, command_output, git
+    from .workflow_utils import cli_error
 except ImportError:
-    import package_catalog as catalog
-    from checked_edits import CheckedEdits
-    from git_network import clone_repository, remote_git
-    from package_cache import cache_prefix
-    from prepare_package_build import stage_git_clones
-    from recipe_inputs import (
-        KERNEL_VPP_APT,
-        RecipeReader,
-        audit_kernel_vpp_build,
-        discover_sources,
-        kea_repository,
-        kernel_uses_vpp,
-        recipe_repositories,
-    )
-    from source_identity import (
-        REVISION,
-        fingerprint,
-        revision,
-        source_text,
-        validate_repositories,
-        validate_source,
-    )
+    from git_network import clone_repository
+    from source_identity import source_text
     from source_pinning import (
-        KEA_CLONE,
-        PIN_ENV,
         checkout_source,
         pin_recipe,
         retry_recipe_clones,
-        stage_kea_clone,
-        stage_recipe_pins,
     )
-    from source_resolver import (
-        GITLAB_HOSTS,
-        SHORT_REVISION,
-        SOURCE_JOBS,
-        Resolver,
-        resolve_sources,
-    )
-    from workflow_utils import canonical_json as canonical_bytes
-    from workflow_utils import cli_error, command_output, git
+    from workflow_utils import cli_error
 
-__all__ = [
-    "GITLAB_HOSTS",
-    "KEA_CLONE",
-    "KERNEL_VPP_APT",
-    "PIN_ENV",
-    "REVISION",
-    "SHORT_REVISION",
-    "SOURCE_JOBS",
-    "CheckedEdits",
-    "RecipeReader",
-    "Resolver",
-    "audit_kernel_vpp_build",
-    "cache_prefix",
-    "canonical_bytes",
-    "catalog",
-    "checkout_source",
-    "clone_repository",
-    "command_output",
-    "discover_sources",
-    "fingerprint",
-    "git",
-    "kea_repository",
-    "kernel_uses_vpp",
-    "pin_recipe",
-    "recipe_repositories",
-    "remote_git",
-    "resolve_sources",
-    "retry_recipe_clones",
-    "revision",
-    "source_text",
-    "stage_git_clones",
-    "stage_kea_clone",
-    "stage_recipe_pins",
-    "validate_repositories",
-    "validate_source",
-]
+__all__ = ["checkout_source"]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -13,12 +13,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 try:
-    from . import package_catalog, package_sources
-    from .workflow_utils import cli_error, command_output, output_lines
+    from . import package_catalog
+    from .recipe_inputs import RecipeReader, discover_sources
+    from .workflow_utils import cli_error, command_output, git, output_lines
 except ImportError:
     import package_catalog
-    import package_sources
-    from workflow_utils import cli_error, command_output, output_lines
+    from recipe_inputs import RecipeReader, discover_sources
+    from workflow_utils import cli_error, command_output, git, output_lines
 
 VYOS_BUILD = "https://github.com/vyos/vyos-build.git"
 VYOS_1X = "https://github.com/vyos/vyos-1x.git"
@@ -69,11 +70,11 @@ def submodule_urls(root: Path) -> set[str]:
 
 
 def recipe_targets(root: Path) -> list[list[str]]:
-    commit = package_sources.git(root, "rev-parse", "HEAD")
-    upstream = package_sources.git(root, "rev-parse", "HEAD:vyos-build")
+    commit = git(root, "rev-parse", "HEAD")
+    upstream = git(root, "rev-parse", "HEAD:vyos-build")
     print(f"Patch revision {commit}; vyos-build {upstream}", file=sys.stderr)
-    sources = package_sources.discover_sources(
-        package_sources.RecipeReader(root), package_catalog.load_catalog(), commit
+    sources = discover_sources(
+        RecipeReader(root), package_catalog.load_catalog(), commit
     )
     urls = submodule_urls(root)
     urls.update(

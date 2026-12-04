@@ -97,9 +97,7 @@ class BuildRepoTests(unittest.TestCase):
         (self.inputs / "ignored.txt").write_text("keep input")
         self.env = os.environ.copy()
         for variable in (
-            "GPG_KEY_ID",
             "GPG_FINGERPRINT",
-            "ORIGIN",
             "FAIL_TOOL",
             "NO_KEYS",
             "INDEX_BARRIER",
@@ -158,7 +156,7 @@ class BuildRepoTests(unittest.TestCase):
 
     def test_success_layout_compression_hashes_and_signatures(self):
         """A good build moves packages and writes hashed, signed indexes."""
-        result = self.run_build(GPG_KEY_ID="must-not-win")
+        result = self.run_build()
         self.assertEqual(result.returncode, 0, result.stderr)
         repo = self.site / "deb"
         pool = repo / "pool/main"
@@ -220,26 +218,9 @@ class BuildRepoTests(unittest.TestCase):
         self.assertEqual(len(signing), 2)
         for args in signing:
             self.assertIn("FAKE-FINGERPRINT", args)
-            self.assertNotIn("must-not-win", args)
             self.assertEqual(
                 args[:4], ["--batch", "--yes", "--pinentry-mode", "loopback"]
             )
-
-    def test_owner_and_key_fallbacks(self):
-        """Empty owner and fingerprint fall back to ORIGIN and GPG_KEY_ID."""
-        result = self.run_build(
-            REPO_OWNER="",
-            ORIGIN="Origin owner",
-            GPG_FINGERPRINT="",
-            GPG_KEY_ID="FALLBACK",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(
-            "Label: Origin owner", (self.site / "deb/dists/rolling/Release").read_text()
-        )
-        self.assertTrue(
-            all("FALLBACK" in args for name, args in self.calls() if name == "gpg")
-        )
 
     def test_all_four_indexes_scan_concurrently_before_signing(self):
         """All native/source scanners meet before any index worker can finish."""
@@ -326,7 +307,7 @@ class BuildRepoTests(unittest.TestCase):
 
     def test_missing_owner_fails_before_moving(self):
         """Missing owner configuration fails while inputs stay in place."""
-        self.assert_failed(self.run_build(REPO_OWNER=""), "Set REPO_OWNER or ORIGIN")
+        self.assert_failed(self.run_build(REPO_OWNER=""), "Set REPO_OWNER")
         self.assertTrue((self.inputs / self.artifacts[0]).exists())
 
     def test_missing_site_fails_before_moving(self):

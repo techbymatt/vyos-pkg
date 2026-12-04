@@ -174,16 +174,6 @@ def find_source(group: str, package: str, catalog: dict | None = None) -> Source
     return source_definition(group, entry)
 
 
-def architecture_policy(group: str, package: str, catalog: dict | None = None) -> str:
-    """Return the source's architecture policy, defaulting to dual if unlisted."""
-    return find_source(group, package, catalog).architecture
-
-
-def architectures(group: str, package: str, catalog: dict | None = None) -> list[str]:
-    """Map policy to targets: dual yields amd64 plus arm64, otherwise amd64 only."""
-    return list(find_source(group, package, catalog).architectures)
-
-
 def add_source(path: Path, group: str, entry: dict) -> None:
     """Append a new source only after validating the complete resulting catalog."""
     if group not in GROUPS:

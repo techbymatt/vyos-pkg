@@ -20,20 +20,18 @@ try:
         package_catalog as catalog,
     )
     from . import (
-        package_sources,
-    )
-    from . import (
         publish_manifest as manifest,
     )
+    from . import (
+        source_resolver,
+    )
     from .build_matrix import (
-        RESTORE_BATCH_SIZE,
-        parse_input,
         plan_publish,
         plan_test,
-        runner_label,
         source_records,
     )
     from .package_cache import cache_prefix, visible_cache_keys
+    from .recipe_inputs import RecipeReader
     from .workflow_utils import (
         atomic_write,
         cli_error,
@@ -43,17 +41,15 @@ try:
     )
 except ImportError:
     import package_catalog as catalog
-    import package_sources
     import publish_manifest as manifest
+    import source_resolver
     from build_matrix import (
-        RESTORE_BATCH_SIZE,
-        parse_input,
         plan_publish,
         plan_test,
-        runner_label,
         source_records,
     )
     from package_cache import cache_prefix, visible_cache_keys
+    from recipe_inputs import RecipeReader
     from workflow_utils import (
         atomic_write,
         cli_error,
@@ -61,18 +57,6 @@ except ImportError:
         git,
         output_lines,
     )
-
-__all__ = [
-    "RESTORE_BATCH_SIZE",
-    "cache_prefix",
-    "output_lines",
-    "parse_input",
-    "plan_publish",
-    "plan_test",
-    "runner_label",
-    "source_records",
-    "visible_cache_keys",
-]
 
 
 def publication_changed(
@@ -219,12 +203,12 @@ def run_publish(args: argparse.Namespace) -> dict:
     """Plan publish inputs and matrices, writing input-manifest.json."""
     sources = catalog.load_catalog(args.workflow_root / "scripts/package_catalog.json")
     patch_commit = git(args.patch_root, "rev-parse", "HEAD")
-    reader = package_sources.RecipeReader(args.patch_root)
-    resolver = package_sources.Resolver()
+    reader = RecipeReader(args.patch_root)
+    resolver = source_resolver.Resolver()
     try:
         records = source_records(
             sources,
-            package_sources.resolve_sources(reader, resolver, sources, patch_commit),
+            source_resolver.resolve_sources(reader, resolver, sources, patch_commit),
         )
         current = manifest.create_manifest(
             records,

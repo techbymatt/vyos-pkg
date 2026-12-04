@@ -13,8 +13,10 @@ from unittest.mock import patch
 
 try:
     from . import plan_builds as planner
+    from . import source_identity
 except ImportError:
     import plan_builds as planner
+    import source_identity
 
 REVISION = "a" * 40
 IMAGE = "ghcr.io/example/build@sha256:" + "c" * 64
@@ -41,7 +43,7 @@ def record(name="frr", arch="amd64", group="build", deps=""):
         "commit": REVISION,
         "deps": deps,
         "source": source,
-        "source_digest": planner.package_sources.fingerprint(source),
+        "source_digest": source_identity.fingerprint(source),
     }
 
 
@@ -154,18 +156,6 @@ class TestPlannerTests(unittest.TestCase):
                 "deb-pyhumps-amd64",
             ],
         )
-
-    def test_output_lines_reject_line_breaks(self) -> None:
-        """GITHUB_OUTPUT emission rejects values spanning multiple lines."""
-        self.assertEqual(
-            list(planner.output_lines({"changed": True})), ["changed=true"]
-        )
-        for value in ("a\nb", "a\rb"):
-            with (
-                self.subTest(value=value),
-                self.assertRaisesRegex(ValueError, "would span multiple lines"),
-            ):
-                list(planner.output_lines({"value": value}))
 
 
 class PublishPlannerTests(unittest.TestCase):
@@ -297,7 +287,7 @@ class PublishPlannerTests(unittest.TestCase):
         for row in rows:
             if row["package"] == "linux-kernel":
                 row["source"]["inputs"]["kernel_version"] = "6.18.54"
-                row["source_digest"] = planner.package_sources.fingerprint(
+                row["source_digest"] = source_identity.fingerprint(
                     row["source"]
                 )
         result = planner.plan_publish(rows, keys, "123-1")
@@ -384,7 +374,7 @@ class PublishPlannerTests(unittest.TestCase):
                             row["source"]["recipe_tree"] = "c" * 40
                         else:
                             row["source"]["repositories"][0]["commit"] = "c" * 40
-                        row["source_digest"] = planner.package_sources.fingerprint(
+                        row["source_digest"] = source_identity.fingerprint(
                             row["source"]
                         )
                 result = planner.plan_publish(rows, keys, "123-1")
@@ -455,12 +445,12 @@ class CacheDiagnosticTests(unittest.TestCase):
         """Show the kernel version, recipe tree, and cloned SHA when inputs change."""
         old = record("linux-kernel")
         old["source"]["inputs"]["kernel_version"] = "6.18.50"
-        old["source_digest"] = planner.package_sources.fingerprint(old["source"])
+        old["source_digest"] = source_identity.fingerprint(old["source"])
         new = copy.deepcopy(old)
         new["source"]["inputs"]["kernel_version"] = "6.18.54"
         new["source"]["recipe_tree"] = "b" * 40
         new["source"]["repositories"][0]["commit"] = "c" * 40
-        new["source_digest"] = planner.package_sources.fingerprint(new["source"])
+        new["source_digest"] = source_identity.fingerprint(new["source"])
         reason = planner.build_reason(new, old, [], "refs/heads/rolling")
         self.assertIn("source inputs changed", reason)
         self.assertIn("kernel_version: 6.18.50 -> 6.18.54", reason)
@@ -587,7 +577,7 @@ class PublishBoundaryTests(unittest.TestCase):
             patch.object(planner, "command_output", side_effect=self.output),
             patch.object(planner, "git", side_effect=self.git_stub),
             patch.object(
-                planner.package_sources, "resolve_sources", return_value=self.resolved
+                planner.source_resolver, "resolve_sources", return_value=self.resolved
             ) as resolution,
             redirect_stderr(stderr),
         ):
@@ -605,7 +595,7 @@ class PublishBoundaryTests(unittest.TestCase):
         resolution.assert_called_once()
         reader, resolver, catalog, patch_commit = resolution.call_args.args
         self.assertEqual(reader.patch_root, self.args.patch_root)
-        self.assertIsInstance(resolver, planner.package_sources.Resolver)
+        self.assertIsInstance(resolver, planner.source_resolver.Resolver)
         self.assertEqual(
             catalog,
             planner.catalog.load_catalog(self.root / "scripts/package_catalog.json"),
@@ -735,7 +725,7 @@ class PublishBoundaryTests(unittest.TestCase):
             patch.object(planner, "command_output", side_effect=self.output),
             patch.object(planner, "git", side_effect=self.git_stub),
             patch.object(
-                planner.package_sources,
+                planner.source_resolver,
                 "resolve_sources",
                 side_effect=ValueError("missing source ref"),
             ),
@@ -824,7 +814,7 @@ class PublishBoundaryTests(unittest.TestCase):
             patch.object(planner, "command_output", side_effect=self.output),
             patch.object(planner, "git", side_effect=self.git_stub),
             patch.object(
-                planner.package_sources, "resolve_sources", return_value=self.resolved
+                planner.source_resolver, "resolve_sources", return_value=self.resolved
             ),
             redirect_stdout(stdout),
             redirect_stderr(stderr),
