@@ -52,7 +52,7 @@ package caches or publishes; a forced Publish never selects a cache hit.
 | `scripts/recipe_inputs.py` | Patched recipe readers and scoped source discovery; no network access. |
 | `scripts/source_resolver.py` | Bounded Git ref resolution: one ls-remote snapshot per URL, commit-API expansion for abbreviated hashes, concurrency-limited. |
 | `scripts/source_pinning.py` | Audited checkouts and pins applied to planned full commits without changing version labels. |
-| `scripts/package_sources.py` | Compatibility facade and CLI (`pin`, `retry-clones`, `checkout`); re-exports the historical API for upstream builders. |
+| `scripts/package_sources.py` | CLI (`pin`, `retry-clones`, `checkout`) and `checkout_source` import entry point for adapted upstream builders. |
 | `scripts/network_retry.py` | Shared bounded backoff with tool-specific transient error checks. |
 | `scripts/git_network.py` | Scoped Git transport timeouts and retries; clean staging for clone attempts. |
 | `scripts/kernel_keys.py` | Retry lookup of the kernel recipe's public signing keys. |
@@ -67,11 +67,12 @@ package caches or publishes; a forced Publish never selects a cache hit.
 | `scripts/build_repo.sh` | Assemble/sign the repository only after Jekyll and successful Verify. Release entries hash each file's size and digests in one sorted traversal. |
 
 The existing command entry points remain usable directly or through `python3 -m
-scripts.<module>`. `package_sources.py` is the compatibility facade: the
-implementation lives in `recipe_inputs.py`, `source_resolver.py` and
-`source_pinning.py`. It retains the checkout helper imported by adapted upstream
-builders (`from package_sources import checkout_source`); do not break that
-import. Manifests use schema v2 with complete source descriptors.
+scripts.<module>`. `package_sources.py` is the CLI entry point (`pin`,
+`retry-clones`, `checkout`) while the implementation lives in `recipe_inputs.py`,
+`source_resolver.py` and `source_pinning.py`. It retains the checkout helper
+imported by adapted upstream builders (`from package_sources import
+checkout_source`); do not break that import. Manifests use schema v2 with
+complete source descriptors.
 
 ## Adding a standard source
 

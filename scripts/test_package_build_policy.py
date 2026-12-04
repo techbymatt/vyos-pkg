@@ -1,4 +1,4 @@
-"""Ownership planning and fresh/restored output checks."""
+"""Fresh and restored package output ownership checks."""
 
 import subprocess
 import tempfile
@@ -13,29 +13,7 @@ except ImportError:
 
 
 class PolicyTests(unittest.TestCase):
-    """Tests for producer planning and output policy checks."""
-
-    def test_independent_sources_have_one_producer(self) -> None:
-        """Independent-only sources plan a single amd64 producer."""
-        for group, package in (
-            ("build", "bash-completion"),
-            ("build", "ddclient"),
-            ("build", "pyhumps"),
-            ("build", "waagent"),
-            ("build-extra", "live-boot"),
-            ("build-extra", "vyos-live-build"),
-        ):
-            with self.subTest(package=package):
-                self.assertEqual(policy.architectures(group, package), ["amd64"])
-
-    def test_mixed_and_arch_specific_sources_keep_native_builds(self) -> None:
-        """Mixed and unknown sources plan both arches; amd64-only stays native."""
-        for package in ("net-snmp", "frr", "strongswan", "linux-kernel", "vyos-1x"):
-            self.assertEqual(policy.architectures("build", package), ["amd64", "arm64"])
-        self.assertEqual(policy.architectures("build", "shim-signed"), ["amd64"])
-        self.assertEqual(
-            policy.architectures("build", "unknown-test-source"), ["amd64", "arm64"]
-        )
+    """Tests for output policy checks."""
 
     def test_output_policy_uses_control_metadata_not_filename(self) -> None:
         """Output checks trust dpkg metadata and reject misleading filenames."""

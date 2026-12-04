@@ -15,15 +15,26 @@ from pathlib import Path
 from unittest.mock import patch
 
 try:
-    from . import git_network, network_retry
+    from . import (
+        git_network,
+        network_retry,
+        recipe_inputs,
+        source_identity,
+        source_pinning,
+    )
+    from . import package_catalog as catalog_module
     from . import package_sources as sources
     from . import prepare_package_build as build_policy
     from . import source_resolver as resolver_module
 except ImportError:
     import git_network
     import network_retry
+    import package_catalog as catalog_module
     import package_sources as sources
     import prepare_package_build as build_policy
+    import recipe_inputs
+    import source_identity
+    import source_pinning
     import source_resolver as resolver_module
 
 COMMIT = "a" * 40
@@ -213,7 +224,7 @@ class FingerprintTests(unittest.TestCase):
         """Every actual source input matters independently."""
         original = descriptor()
         original["repositories"].append(repository("dependency", commit=OTHER_COMMIT))
-        before = sources.fingerprint(original)
+        before = source_identity.fingerprint(original)
         variants = []
         changed = copy.deepcopy(original)
         changed["recipe_tree"] = OTHER_COMMIT
@@ -227,21 +238,21 @@ class FingerprintTests(unittest.TestCase):
             variants.append(changed)
         for changed in variants:
             with self.subTest(source=changed):
-                self.assertNotEqual(sources.fingerprint(changed), before)
+                self.assertNotEqual(source_identity.fingerprint(changed), before)
         original["repositories"].reverse()
-        self.assertEqual(sources.fingerprint(original), before)
+        self.assertEqual(source_identity.fingerprint(original), before)
 
     def test_standalone_sources_have_no_recipe_or_global_inputs(self):
         """A standalone source is completely described by its resolved repository."""
         source = descriptor(None)
-        self.assertRegex(sources.fingerprint(source), r"^[0-9a-f]{64}$")
+        self.assertRegex(source_identity.fingerprint(source), r"^[0-9a-f]{64}$")
         for changed in (
             dict(source, inputs={"image": "new-image"}),
             dict(source, repositories=[]),
             dict(source, repositories=[repository(), repository("other")]),
         ):
             with self.subTest(source=changed), self.assertRaises(ValueError):
-                sources.validate_source(changed)
+                source_identity.validate_source(changed)
 
     def test_malformed_or_duplicate_sources_are_rejected(self):
         """Corrupt descriptors fail instead of being mistaken for stable inputs."""
@@ -255,7 +266,7 @@ class FingerprintTests(unittest.TestCase):
             dict(descriptor(), repositories=[repository(url="--upload-pack=bad")]),
         ):
             with self.subTest(source=value), self.assertRaises(ValueError):
-                sources.validate_source(value)
+                source_identity.validate_source(value)
 
 
 class RecipeScopeTests(unittest.TestCase):
@@ -266,14 +277,14 @@ class RecipeScopeTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.fixture = RecipeFixture(Path(temporary.name))
-        self.reader = sources.RecipeReader(self.fixture.patch_root)
+        self.reader = recipe_inputs.RecipeReader(self.fixture.patch_root)
 
     def read(self, package):
         """Resolve fixture Git sources without a network lookup."""
         source = self.reader.recipe(package, self.fixture.patch_commit)
         for entry in source["repositories"]:
             entry["commit"] = entry["ref"]
-        return sources.fingerprint(source)
+        return source_identity.fingerprint(source)
 
     def test_recipe_patch_only_changes_the_affected_package(self):
         """Scoped patch contents affect one recipe, never the whole catalog."""
@@ -293,7 +304,7 @@ class RecipeScopeTests(unittest.TestCase):
         source["inputs"]["unexpected"] = "value"
         self.reader.recipe_revision("frr", self.fixture.patch_commit)
         with patch.object(
-            sources, "git", side_effect=AssertionError("unexpected reread")
+            recipe_inputs, "git", side_effect=AssertionError("unexpected reread")
         ):
             cached = self.reader.recipe("frr", self.fixture.patch_commit)
             self.reader.recipe_revision("frr", self.fixture.patch_commit)
@@ -441,9 +452,9 @@ class RecipeScopeTests(unittest.TestCase):
 
     def test_kea_packaging_repo_is_a_separate_scoped_source(self):
         """Nested packaging refs must be tracked, with command drift rejected."""
-        script = '#!/bin/sh\nBRANCH="Kea-3.0.3"\n' + sources.KEA_CLONE + URL + "\n"
+        script = '#!/bin/sh\nBRANCH="Kea-3.0.3"\n' + source_pinning.KEA_CLONE + URL + "\n"
         self.assertEqual(
-            sources.kea_repository(script),
+            recipe_inputs.kea_repository(script),
             {"name": "kea-packaging", "url": URL, "ref": "Kea-3.0.3"},
         )
         for changed in (
@@ -452,7 +463,7 @@ class RecipeScopeTests(unittest.TestCase):
             script.replace('"Kea-3.0.3"', '"$DYNAMIC_BRANCH"'),
         ):
             with self.subTest(script=changed), self.assertRaises(ValueError):
-                sources.kea_repository(changed)
+                recipe_inputs.kea_repository(changed)
 
 
 class GitResolutionTests(unittest.TestCase):
@@ -483,7 +494,7 @@ class GitResolutionTests(unittest.TestCase):
             "v2",
         )
         self.url = self.remote.as_uri()
-        self.resolver = sources.Resolver()
+        self.resolver = resolver_module.Resolver()
         self.addCleanup(self.resolver.close)
 
     def test_pinned_refs_ignore_unrelated_branch_commits(self):
@@ -495,7 +506,7 @@ class GitResolutionTests(unittest.TestCase):
         self.assertEqual(self.resolver.resolve(self.url, self.first), self.first)
         (self.remote / "file").write_text("third source\n")
         third = commit(self.remote)
-        updated = sources.Resolver()
+        updated = resolver_module.Resolver()
         self.addCleanup(updated.close)
         self.assertEqual(updated.resolve(self.url, "rolling"), third)
         self.assertEqual(updated.resolve(self.url, "v1"), self.first)
@@ -645,7 +656,7 @@ class GitResolutionTests(unittest.TestCase):
 
     def test_catalog_discovery_resolves_once_per_source_not_per_architecture(self):
         """Recipe and standalone descriptors share one bounded bulk resolution phase."""
-        catalog = sources.catalog.validate_catalog(
+        catalog = catalog_module.validate_catalog(
             {"build": [{"name": "frr"}], "build-extra": [{"name": "extra"}]}
         )
         recipe = descriptor()
@@ -660,7 +671,7 @@ class GitResolutionTests(unittest.TestCase):
         with patch.object(
             self.resolver, "resolve_many", return_value=resolved
         ) as lookup:
-            result = sources.resolve_sources(
+            result = resolver_module.resolve_sources(
                 reader, self.resolver, catalog, COMMIT, jobs=4
             )
         reader.recipe.assert_called_once_with("frr", COMMIT)
@@ -713,7 +724,7 @@ class GitResolutionTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                sources.PIN_ENV: json.dumps(
+                source_pinning.PIN_ENV: json.dumps(
                     [repository(url=self.url, commit=self.first)]
                 )
             },
@@ -722,7 +733,7 @@ class GitResolutionTests(unittest.TestCase):
         self.assertEqual(git(checkout, "rev-parse", "HEAD"), self.first)
         self.assertEqual((checkout / "file").read_text(), "first source\n")
         with (
-            patch.dict(os.environ, {sources.PIN_ENV: "[]"}),
+            patch.dict(os.environ, {source_pinning.PIN_ENV: "[]"}),
             self.assertRaises(ValueError),
         ):
             sources.checkout_source(checkout, self.url, "rolling")
@@ -737,7 +748,7 @@ class GitResolutionTests(unittest.TestCase):
         commit(self.remote)
         with patch.dict(
             os.environ,
-            {sources.PIN_ENV: json.dumps([repository(url=self.url, commit=planned)])},
+            {source_pinning.PIN_ENV: json.dumps([repository(url=self.url, commit=planned)])},
         ):
             sources.checkout_source(checkout, self.url, "rolling")
         self.assertEqual(git(checkout, "rev-parse", "HEAD"), planned)
@@ -757,10 +768,10 @@ class GitResolutionTests(unittest.TestCase):
             dict(entry, commit=self.first)
             for entry in kernel_dependencies(root, "rolling", self.url)
         ]
-        sources.pin_recipe(root, "linux-kernel", repositories)
+        source_pinning.pin_recipe(root, "linux-kernel", repositories)
         checkout = directory / "ethernet-linux-igb"
         with (
-            patch.dict(os.environ, {sources.PIN_ENV: json.dumps(repositories)}),
+            patch.dict(os.environ, {source_pinning.PIN_ENV: json.dumps(repositories)}),
             patch.dict(
                 sys.modules,
                 {
@@ -814,7 +825,7 @@ class PinRecipeTests(unittest.TestCase):
         """The original ref remains available for source/package-version fallbacks."""
         directory = self.recipe("frr")
         before = (directory / "package.toml").read_text()
-        sources.pin_recipe(self.root, "frr", [repository()])
+        source_pinning.pin_recipe(self.root, "frr", [repository()])
         text = (self.root / "build.py").read_text()
         self.assertIn(
             "checkout_source(repo_dir, package['scm_url'], package['commit_id'])", text
@@ -830,7 +841,7 @@ class PinRecipeTests(unittest.TestCase):
         (directory / "build.py").write_text(KERNEL_BUILDER)
         repositories = [repository(), *kernel_dependencies(self.root, "rolling")]
         before = (directory / "package.toml").read_text()
-        sources.pin_recipe(self.root, "linux-kernel", repositories)
+        source_pinning.pin_recipe(self.root, "linux-kernel", repositories)
         text = (directory / "build.py").read_text()
         self.assertEqual(text.count("checkout_source(repo_dir, scm_url, commit_id)"), 2)
         compile(text, "build.py", "exec")
@@ -851,7 +862,7 @@ class PinRecipeTests(unittest.TestCase):
         """A kernel matrix missing a declared source fails before changing builders."""
         directory, repositories = self.kernel()
         with self.assertRaisesRegex(ValueError, "planned repositories"):
-            sources.pin_recipe(self.root, "linux-kernel", repositories[:-1])
+            source_pinning.pin_recipe(self.root, "linux-kernel", repositories[:-1])
         self.assertEqual((directory / "build.py").read_text(), KERNEL_BUILDER)
         self.assertEqual((self.root / "build.py").read_text(), BUILDER)
 
@@ -877,7 +888,7 @@ class PinRecipeTests(unittest.TestCase):
                 script = INTEL_BUILDER.replace(current, reset)
                 driver.write_text(script)
                 with self.assertRaisesRegex(ValueError, "audited"):
-                    sources.pin_recipe(self.root, "linux-kernel", repositories)
+                    source_pinning.pin_recipe(self.root, "linux-kernel", repositories)
                 self.assertEqual((directory / "build.py").read_text(), KERNEL_BUILDER)
                 self.assertEqual((self.root / "build.py").read_text(), BUILDER)
                 self.assertEqual(driver.read_text(), script)
@@ -900,7 +911,7 @@ class PinRecipeTests(unittest.TestCase):
                 with self.assertRaisesRegex(
                     ValueError, "audited APT VPP sysroot"
                 ):
-                    sources.pin_recipe(self.root, "linux-kernel", repositories)
+                    source_pinning.pin_recipe(self.root, "linux-kernel", repositories)
                 self.assertEqual((directory / "build.py").read_text(), KERNEL_BUILDER)
                 self.assertEqual((self.root / "build.py").read_text(), BUILDER)
 
@@ -908,9 +919,9 @@ class PinRecipeTests(unittest.TestCase):
         """Kea's packaging clone gets the planned revision through the helper."""
         directory = self.recipe("isc-kea", 'pre_build_hook = "cd ..; ./prebuild.sh"\n')
         (directory / "prebuild.sh").write_text(
-            '#!/bin/sh\nBRANCH="Kea-3.0.3"\n' + sources.KEA_CLONE + URL + "\n"
+            '#!/bin/sh\nBRANCH="Kea-3.0.3"\n' + source_pinning.KEA_CLONE + URL + "\n"
         )
-        sources.pin_recipe(
+        source_pinning.pin_recipe(
             self.root,
             "isc-kea",
             [repository(), repository("kea-packaging", "Kea-3.0.3")],
@@ -929,11 +940,11 @@ class PinRecipeTests(unittest.TestCase):
         path = directory / "prebuild.sh"
         path.write_text(
             '#!/bin/sh\nBRANCH="Kea-3.0.3"\n'
-            + sources.KEA_CLONE
+            + source_pinning.KEA_CLONE
             + URL
             + "\ntouch copied\n"
         )
-        sources.retry_recipe_clones(self.root, "isc-kea")
+        source_pinning.retry_recipe_clones(self.root, "isc-kea")
         self.assertEqual((directory / "package.toml").read_text(), config)
         self.assertIn(
             "run(['git', 'checkout', package['commit_id']]",
@@ -974,9 +985,9 @@ class PinRecipeTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "audited command"),
             ):
                 if planned:
-                    sources.pin_recipe(self.root, "linux-kernel", repositories)
+                    source_pinning.pin_recipe(self.root, "linux-kernel", repositories)
                 else:
-                    sources.retry_recipe_clones(self.root, "linux-kernel")
+                    source_pinning.retry_recipe_clones(self.root, "linux-kernel")
             self.assertEqual(builder.read_text(), changed)
             self.assertEqual((self.root / "build.py").read_text(), BUILDER)
 
@@ -984,10 +995,10 @@ class PinRecipeTests(unittest.TestCase):
         """Unexpected upstream changes cannot silently compile untracked sources."""
         self.recipe("frr")
         with self.assertRaisesRegex(ValueError, "planned repositories"):
-            sources.pin_recipe(self.root, "frr", [repository(ref="other")])
+            source_pinning.pin_recipe(self.root, "frr", [repository(ref="other")])
         (self.root / "build.py").write_text(BUILDER.replace("'checkout'", "'switch'"))
         with self.assertRaisesRegex(ValueError, "audited command"):
-            sources.pin_recipe(self.root, "frr", [repository()])
+            source_pinning.pin_recipe(self.root, "frr", [repository()])
 
 
 @unittest.skipUnless(
@@ -1000,7 +1011,7 @@ class UpstreamSourceTests(unittest.TestCase):
         """All currently supported source builders and nested hooks are audited."""
         source_root = Path(os.environ["VYOS_BUILD_ROOT"])
         for arch in ("amd64", "arm64"):
-            for entry in sources.catalog.load_catalog()["build"]:
+            for entry in catalog_module.load_catalog()["build"]:
                 name = entry["name"]
                 with (
                     self.subTest(package=name, arch=arch),
@@ -1017,11 +1028,11 @@ class UpstreamSourceTests(unittest.TestCase):
                         if item.get("scm_url")
                     ]
                     if name == "isc-kea":
-                        extra = sources.kea_repository(
+                        extra = recipe_inputs.kea_repository(
                             (root / name / "prebuild.sh").read_text()
                         )
                         repositories.append(dict(extra, commit=COMMIT))
-                    sources.pin_recipe(root, name, repositories)
+                    source_pinning.pin_recipe(root, name, repositories)
                     builder = (
                         root / name / "build.py"
                         if name == "linux-kernel"

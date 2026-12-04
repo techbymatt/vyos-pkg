@@ -91,18 +91,44 @@ class CatalogTests(unittest.TestCase):
 
     def test_architecture_distinctions_and_unknown_sources(self) -> None:
         """Architecture policies are per source and group, with dual defaults."""
+        definitions = list(catalog.iter_sources(catalog.load_catalog()))
         self.assertEqual(
-            catalog.architecture_policy("build", "pyhumps"), "independent_only"
+            {
+                (source.group, source.name)
+                for source in definitions
+                if source.architecture == "independent_only"
+            },
+            {
+                ("build", "bash-completion"),
+                ("build", "ddclient"),
+                ("build", "pyhumps"),
+                ("build", "waagent"),
+                ("build-extra", "live-boot"),
+                ("build-extra", "vyos-live-build"),
+            },
         )
         self.assertEqual(
-            catalog.architecture_policy("build", "shim-signed"), "amd64_only"
+            {
+                (source.group, source.name)
+                for source in definitions
+                if source.architecture == "amd64_only"
+            },
+            {("build", "shim-signed")},
+        )
+        self.assertEqual(
+            catalog.find_source("build", "pyhumps").architectures, ("amd64",)
+        )
+        self.assertEqual(
+            catalog.find_source("build", "shim-signed").architectures, ("amd64",)
         )
         for group in catalog.GROUPS:
             self.assertEqual(
-                catalog.architectures(group, "new-source"), ["amd64", "arm64"]
+                catalog.find_source(group, "new-source").architectures,
+                ("amd64", "arm64"),
             )
         self.assertEqual(
-            catalog.architectures("build-extra", "pyhumps"), ["amd64", "arm64"]
+            catalog.find_source("build-extra", "pyhumps").architectures,
+            ("amd64", "arm64"),
         )
 
     def test_invalid_catalog_entries_fail_closed(self) -> None:

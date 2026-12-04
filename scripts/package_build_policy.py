@@ -1,4 +1,4 @@
-"""Plan and enforce amd64 ownership of architecture-independent packages.
+"""Enforce amd64 ownership of architecture-independent package outputs.
 
 The policy classifies source recipes, not binary package names. Output metadata
 is checked on both fresh and restored builds to detect stale classifications.
@@ -15,7 +15,6 @@ try:
     from .package_catalog import (
         ARCHITECTURES,
         GROUPS,
-        architectures,
         find_source,
     )
     from .workflow_utils import cli_error
@@ -23,12 +22,11 @@ except ImportError:
     from package_catalog import (
         ARCHITECTURES,
         GROUPS,
-        architectures,
         find_source,
     )
     from workflow_utils import cli_error
 
-__all__ = ["architectures", "check_outputs"]
+__all__ = ["check_outputs"]
 
 
 def check_outputs(group: str, package: str, arch: str, directory: Path) -> None:
@@ -49,22 +47,17 @@ def check_outputs(group: str, package: str, arch: str, directory: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI architectures/check subcommands; status: 0 success, 1 failure."""
+    """CLI check subcommand; status: 0 success, 1 failure."""
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    arches = sub.add_parser("architectures")
     check = sub.add_parser("check")
-    for command in (arches, check):
-        command.add_argument("--group", choices=GROUPS, required=True)
-        command.add_argument("--package", required=True)
+    check.add_argument("--group", choices=GROUPS, required=True)
+    check.add_argument("--package", required=True)
     check.add_argument("--arch", choices=ARCHITECTURES, required=True)
     check.add_argument("--directory", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.command == "architectures":
-            print(" ".join(architectures(args.group, args.package)))
-        else:
-            check_outputs(args.group, args.package, args.arch, args.directory)
+        check_outputs(args.group, args.package, args.arch, args.directory)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         return cli_error("package_build_policy", error)
     return 0

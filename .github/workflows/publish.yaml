@@ -265,7 +265,6 @@ jobs:
       - name: Build .deb repository
         run: |
           export GPG_FINGERPRINT="${{ steps.import_gpg.outputs.fingerprint }}"
-          export ORIGIN="${{ steps.import_gpg.outputs.name }}"
           sudo chown -R "$(whoami):$(whoami)" _site/
           scripts/build_repo.sh
       - name: Generate directory indices

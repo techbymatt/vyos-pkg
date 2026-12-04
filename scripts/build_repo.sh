@@ -6,8 +6,8 @@ readonly SITE_DIR="_site"
 readonly SOURCE_DIR="packages/rolling"
 readonly REPO_DIR="${SITE_DIR}/deb"
 readonly ARTIFACT_LIST="${REPO_DIR}/.artifacts"
-readonly GPG_KEY_ID="${GPG_FINGERPRINT:-${GPG_KEY_ID:-}}"
-readonly REPO_OWNER="${REPO_OWNER:-${ORIGIN:-}}"
+readonly GPG_FINGERPRINT="${GPG_FINGERPRINT:-}"
+readonly REPO_OWNER="${REPO_OWNER:-}"
 readonly ARCHITECTURES=(all amd64 arm64)
 RELEASE_TMP=""
 
@@ -18,15 +18,15 @@ error() {
 
 check_inputs() {
 	local cmd keys
-	[[ -n "$REPO_OWNER" ]] || error "Set REPO_OWNER or ORIGIN"
+	[[ -n "$REPO_OWNER" ]] || error "Set REPO_OWNER"
 	[[ -d "$SITE_DIR" ]] || error "Missing Jekyll output directory: $SITE_DIR"
 	[[ -d "$SOURCE_DIR" ]] || error "Missing package input directory: $SOURCE_DIR"
 	for cmd in dpkg-scanpackages dpkg-scansources gpg gzip bzip2 find sort \
 		md5sum sha1sum sha256sum wc date mkdir mv rm; do
 		command -v "$cmd" >/dev/null || error "Required command '$cmd' not found"
 	done
-	if [[ -n "$GPG_KEY_ID" ]]; then
-		keys=$(gpg --with-colons --list-secret-keys "$GPG_KEY_ID") || error "Cannot list signing key"
+	if [[ -n "$GPG_FINGERPRINT" ]]; then
+		keys=$(gpg --with-colons --list-secret-keys "$GPG_FINGERPRINT") || error "Cannot list signing key"
 	else
 		keys=$(gpg --with-colons --list-secret-keys) || error "Cannot list signing key"
 	fi
@@ -132,8 +132,8 @@ generate_release() {
 
 sign_release() {
 	local opts=(--batch --yes --pinentry-mode loopback)
-	if [[ -n "$GPG_KEY_ID" ]]; then
-		opts+=(--local-user "$GPG_KEY_ID")
+	if [[ -n "$GPG_FINGERPRINT" ]]; then
+		opts+=(--local-user "$GPG_FINGERPRINT")
 	fi
 	gpg "${opts[@]}" --detach-sign --armor --output Release.gpg <Release || error "GPG signing failed for Release.gpg"
 	gpg "${opts[@]}" --clearsign --output InRelease <Release || error "GPG signing failed for InRelease"
