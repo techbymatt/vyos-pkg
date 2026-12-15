@@ -268,7 +268,7 @@ jobs:
           sudo chown -R "$(whoami):$(whoami)" _site/
           scripts/build_repo.sh
       - name: Generate directory indices
-        uses: gacts/directory-listing@dbce3ff489d0e8689b0c45c6a63fe28b2a23ca66 # v1.0.6
+        uses: gacts/directory-listing@aa61588599077453e214abaefde62cae5a0c61df # v1.1.0
         with:
           show-hidden: true
           target: _site/deb
