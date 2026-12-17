@@ -275,7 +275,7 @@ jobs:
       - name: Include publication inputs in the deployment
         run: cp "$RUNNER_TEMP/publication/input-manifest.json" _site/input-manifest.json
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
       # deploy-pages looks the artifact up by name and the artifacts listing is
       # eventually consistent, so the freshly finalised upload can be missing
       # from the listing for a few seconds. Poll until it is visible.
